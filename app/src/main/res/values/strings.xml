@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Gaze Control</string>
-    <string name="prototype_status">Eye tracking is not active in this build.</string>
+    <string name="tracking_idle">Gaze Control needs the front camera to track your eyes.</string>
+    <string name="camera_permission_requesting">Waiting for camera permission…</string>
+    <string name="camera_permission_denied">Camera access was declined. You can try again when you’re ready.</string>
+    <string name="camera_permission_blocked">To use tracking, allow camera access in Android settings.</string>
+    <string name="tracking_requested">Tracking requested. This prototype does not open the camera yet.</string>
+    <string name="start_tracking">Start tracking</string>
+    <string name="stop_tracking">Stop tracking</string>
+    <string name="retry_camera_permission">Try again</string>
+    <string name="open_app_settings">Open app settings</string>
 </resources>
