@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Surface as AndroidSurface
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,14 +42,19 @@ import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
     private var trackingState by mutableStateOf(TrackingState.Idle)
+    private var trackingFrame by mutableStateOf<EyeTrackingFrame?>(null)
+    private var trackingSession: EyeTrackingSession? = null
 
     private val requestCameraPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            trackingState = when {
-                granted -> TrackingState.Requested
-                shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) ->
+            if (granted) {
+                beginCameraSession()
+            } else {
+                trackingState = if (shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
                     TrackingState.PermissionDenied
-                else -> TrackingState.PermissionBlocked
+                } else {
+                    TrackingState.PermissionBlocked
+                }
             }
         }
 
@@ -60,6 +67,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 PrototypeScreen(
                     state = trackingState,
+                    frame = trackingFrame,
                     onAction = ::handleTrackingAction,
                 )
             }
@@ -76,16 +84,16 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        super.onStop()
         if (trackingState == TrackingState.Requested) {
-            trackingState = TrackingState.Idle
+            endCameraSession(TrackingState.Idle)
         }
+        super.onStop()
     }
 
     private fun handleTrackingAction() {
         when (trackingState) {
-            TrackingState.Idle, TrackingState.PermissionDenied -> startTracking()
-            TrackingState.Requested -> trackingState = TrackingState.Idle
+            TrackingState.Idle, TrackingState.PermissionDenied, TrackingState.CameraUnavailable -> startTracking()
+            TrackingState.Requested -> endCameraSession(TrackingState.Idle)
             TrackingState.PermissionBlocked -> openAppSettings()
             TrackingState.RequestingPermission -> Unit
         }
@@ -93,11 +101,31 @@ class MainActivity : ComponentActivity() {
 
     private fun startTracking() {
         if (hasCameraPermission()) {
-            trackingState = TrackingState.Requested
+            beginCameraSession()
         } else {
             trackingState = TrackingState.RequestingPermission
             requestCameraPermission.launch(Manifest.permission.CAMERA)
         }
+    }
+
+    private fun beginCameraSession() {
+        if (trackingSession != null) return
+        trackingState = TrackingState.Requested
+        val session = EyeTrackingSession(
+            context = this,
+            rotation = window.decorView.display?.rotation ?: AndroidSurface.ROTATION_0,
+            onFrame = { trackingFrame = it },
+            onError = { endCameraSession(TrackingState.CameraUnavailable) },
+        )
+        trackingSession = session
+        session.start(this)
+    }
+
+    private fun endCameraSession(next: TrackingState) {
+        trackingSession?.close()
+        trackingSession = null
+        trackingFrame = null
+        trackingState = next
     }
 
     private fun hasCameraPermission(): Boolean =
@@ -115,11 +143,12 @@ private enum class TrackingState(val message: Int, val action: Int?) {
     RequestingPermission(R.string.camera_permission_requesting, null),
     PermissionDenied(R.string.camera_permission_denied, R.string.retry_camera_permission),
     PermissionBlocked(R.string.camera_permission_blocked, R.string.open_app_settings),
-    Requested(R.string.tracking_requested, R.string.stop_tracking),
+    Requested(R.string.tracking_starting, R.string.stop_tracking),
+    CameraUnavailable(R.string.tracking_unavailable, R.string.retry_camera_permission),
 }
 
 @Composable
-private fun PrototypeScreen(state: TrackingState, onAction: () -> Unit) {
+private fun PrototypeScreen(state: TrackingState, frame: EyeTrackingFrame?, onAction: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
@@ -136,8 +165,13 @@ private fun PrototypeScreen(state: TrackingState, onAction: () -> Unit) {
                 style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.semantics { heading() },
             )
+            val status = when {
+                state != TrackingState.Requested || frame == null -> state.message
+                frame.trackingValid -> R.string.tracking_face_found
+                else -> R.string.tracking_face_missing
+            }
             Text(
-                text = stringResource(state.message),
+                text = stringResource(status),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -147,6 +181,40 @@ private fun PrototypeScreen(state: TrackingState, onAction: () -> Unit) {
                     Text(text = stringResource(label))
                 }
             }
+            frame?.let { TrackingReadout(it) }
         }
+    }
+}
+
+@Composable
+private fun TrackingReadout(frame: EyeTrackingFrame) {
+    val face = frame.face ?: return
+    EyeReadout(stringResource(R.string.left_eye), face.leftEye)
+    EyeReadout(stringResource(R.string.right_eye), face.rightEye)
+
+    // MediaPipe's transform is column-major. The third column is the face's local Z axis.
+    val pose = face.transform
+    Text(
+        text = stringResource(R.string.head_pose_axis, pose[8], pose[9], pose[10]),
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Text(
+        text = stringResource(R.string.camera_frame, frame.imageWidth, frame.imageHeight, frame.timestampMs),
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
+private fun EyeReadout(label: String, eye: TrackedEye) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = stringResource(R.string.eye_blink_score, label, eye.blinkScore),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        LinearProgressIndicator(progress = { eye.blinkScore })
+        Text(
+            text = stringResource(R.string.eye_iris_position, eye.iris.x, eye.iris.y),
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }

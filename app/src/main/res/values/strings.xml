@@ -5,7 +5,16 @@
     <string name="camera_permission_requesting">Waiting for camera permission…</string>
     <string name="camera_permission_denied">Camera access was declined. You can try again when you’re ready.</string>
     <string name="camera_permission_blocked">To use tracking, allow camera access in Android settings.</string>
-    <string name="tracking_requested">Tracking requested. This prototype does not open the camera yet.</string>
+    <string name="tracking_starting">Starting the front camera…</string>
+    <string name="tracking_face_found">Face detected. Wink each eye to check the blink scores.</string>
+    <string name="tracking_face_missing">No face detected. Look toward the front camera.</string>
+    <string name="tracking_unavailable">The front camera or eye tracker couldn’t start. Try again.</string>
+    <string name="left_eye">Left eye</string>
+    <string name="right_eye">Right eye</string>
+    <string name="eye_blink_score">%1$s blink score: %2$.2f</string>
+    <string name="eye_iris_position">Iris position: %1$.2f, %2$.2f</string>
+    <string name="head_pose_axis">Head pose (Z axis): %1$.2f, %2$.2f, %3$.2f</string>
+    <string name="camera_frame">Frame: %1$d × %2$d at %3$d ms</string>
     <string name="start_tracking">Start tracking</string>
     <string name="stop_tracking">Stop tracking</string>
     <string name="retry_camera_permission">Try again</string>
