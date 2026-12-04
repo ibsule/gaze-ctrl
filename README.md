@@ -19,3 +19,12 @@ To build the debug APK from the terminal, set `ANDROID_HOME` to your Android SDK
 ```
 
 The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. With a phone connected and `adb` from Android SDK Platform-Tools on your path, run `adb install -r app/build/outputs/apk/debug/app-debug.apk` and open **Gaze Control** on the phone. The prototype supports Android 9 and later.
+
+## Check live tracking on a phone
+
+1. Hold the phone in portrait, tap **Start tracking**, and allow camera access. When the app finds your face, it shows both blink scores, iris positions, and head pose.
+2. Wink with your left eye, then your right. Watch for the score on the corresponding side to rise. The labels refer to your own left and right.
+3. Turn away or cover the front camera. The readout should clear until your face returns.
+4. Tap **Stop tracking** and check that the camera indicator goes away. Start again, go Home, and reopen the app. Tracking should stay off until you start it again.
+
+The prototype bundles Google's [MediaPipe Face Landmarker model](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) (float16, version 1). Frames are processed on the phone and discarded after analysis. The app has no internet permission.
