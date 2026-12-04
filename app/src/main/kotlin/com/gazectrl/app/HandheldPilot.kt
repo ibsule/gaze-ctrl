@@ -1,12 +1,14 @@
 package com.gazectrl.app
 
 import android.content.Context
+import android.os.Build
 import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import kotlin.random.Random
+import kotlin.math.abs
 
 internal enum class PilotPhase { Targets, ReadyToRead, Reading, Complete }
 
@@ -24,10 +26,31 @@ internal data class PilotView(
     val secondsRemaining: Int,
 )
 
+internal data class PilotEnvironment(
+    val device: String,
+    val androidApi: Int,
+    val boardWidthDp: Double,
+    val boardHeightDp: Double,
+) {
+    val smallestTargetWidthDp get() = validationTargets.minOf { it.width } * boardWidthDp
+    val smallestTargetHeightDp get() = validationTargets.minOf { it.height } * boardHeightDp
+    val closestHorizontalGapDp: Double
+        get() = validationTargets.groupBy { it.center.y }.values
+            .flatMap { row -> row.sortedBy { it.center.x }.zipWithNext() }
+            .minOf { (a, b) -> abs(b.center.x - a.center.x) - (a.width + b.width) / 2 } * boardWidthDp
+
+    companion object {
+        fun current(widthDp: Double, heightDp: Double) =
+            PilotEnvironment(Build.MODEL, Build.VERSION.SDK_INT, widthDp, heightDp)
+    }
+}
+
 internal class HandheldPilot(
     val mode: ConfirmationMode,
     nowMs: Long,
     random: Random = Random.Default,
+    val environment: PilotEnvironment? = null,
+    val actionSetup: ActionSetup? = null,
 ) {
     private val targets = buildList {
         while (size < TRIALS) {
@@ -39,8 +62,13 @@ internal class HandheldPilot(
     }
     private val recordedTrials = mutableListOf<SelectionTrial>()
     val trials: List<SelectionTrial> get() = recordedTrials
-    private val accidentalSelections = mutableListOf<Int>()
-    val accidentalClicks: Int get() = accidentalSelections.size
+    var accidentalClicks = 0
+        private set
+    var accidentalLongPresses = 0
+        private set
+    var trackingInterruptions = 0
+        private set
+    private var wasTracking = false
 
     var phase = PilotPhase.Targets
         private set
@@ -62,14 +90,23 @@ internal class HandheldPilot(
         if (phase == PilotPhase.Targets && targets[trials.size] == id) sawRequestedHighlight = true
     }
 
-    fun select(id: Int, nowMs: Long) {
+    fun observeTracking(valid: Boolean) {
+        if (phase != PilotPhase.Targets && phase != PilotPhase.Reading) return
+        if (wasTracking && !valid) trackingInterruptions++
+        wasTracking = valid
+    }
+
+    fun select(id: Int, nowMs: Long, longPress: Boolean = false) {
         val previous = phase
         val previousTrial = trials.size
         tick(nowMs)
         if (phase != previous || trials.size != previousTrial) return
         when (phase) {
-            PilotPhase.Targets -> finishTrial(id, nowMs)
-            PilotPhase.Reading -> accidentalSelections.add(id)
+            PilotPhase.Targets -> if (!longPress) finishTrial(id, nowMs)
+            PilotPhase.Reading -> {
+                accidentalClicks++
+                if (longPress) accidentalLongPresses++
+            }
             else -> Unit
         }
     }
@@ -85,6 +122,7 @@ internal class HandheldPilot(
     fun startReading(nowMs: Long) {
         if (phase != PilotPhase.ReadyToRead) return
         startedMs = nowMs
+        wasTracking = false
         phase = PilotPhase.Reading
     }
 
@@ -115,12 +153,35 @@ internal class PilotStore(private val context: Context) {
                 .put("sawRequestedHighlight", it.sawRequestedHighlight))
         }
         val record = JSONObject()
-            .put("version", 1)
+            .put("version", 2)
             .put("mode", pilot.mode.name)
             .put("comfortable", comfortable)
             .put("accidentalClicks", pilot.accidentalClicks)
+            .put("accidentalLongPresses", pilot.accidentalLongPresses)
+            .put("trackingInterruptions", pilot.trackingInterruptions)
             .put("trials", trials)
-        val file = AtomicFile(File(context.noBackupFilesDir, "pilot-${pilot.mode.name.lowercase()}.json"))
+        pilot.environment?.let { environment ->
+            val targets = JSONArray()
+            validationTargets.forEach {
+                targets.put(JSONObject()
+                    .put("id", it.id)
+                    .put("centerXDp", it.center.x * environment.boardWidthDp)
+                    .put("centerYDp", it.center.y * environment.boardHeightDp)
+                    .put("widthDp", it.width * environment.boardWidthDp)
+                    .put("heightDp", it.height * environment.boardHeightDp))
+            }
+            record.put("device", environment.device)
+                .put("androidApi", environment.androidApi)
+                .put("boardWidthDp", environment.boardWidthDp)
+                .put("boardHeightDp", environment.boardHeightDp)
+                .put("targets", targets)
+        }
+        pilot.actionSetup?.let {
+            record.put("readingControls", JSONArray(it.controls.map(DemoAction::name)))
+                .put("rightWinkEnabled", it.rightWinkEnabled)
+        }
+        val variant = if (pilot.actionSetup == null) "" else "-actions"
+        val file = AtomicFile(File(context.noBackupFilesDir, "pilot-${pilot.mode.name.lowercase()}$variant.json"))
         val output = try {
             file.startWrite()
         } catch (_: IOException) {

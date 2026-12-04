@@ -38,9 +38,27 @@ class HandheldPilotTest {
         assertTrue(pilot.trials.zipWithNext().none { (a, b) -> a.requestedId == b.requestedId })
 
         pilot.startReading(now)
-        pilot.select(1, now + 1000)
+        pilot.select(1, now + 1000, longPress = true)
         pilot.select(2, now + HandheldPilot.READING_MS)
         assertEquals(1, pilot.accidentalClicks)
+        assertEquals(1, pilot.accidentalLongPresses)
         assertEquals(PilotPhase.Complete, pilot.phase)
+    }
+
+    @Test
+    fun recordsTrackingInterruptionsOnceAndReportsPhysicalTargetGeometry() {
+        val environment = PilotEnvironment("Test phone", 36, 400.0, 600.0)
+        val pilot = HandheldPilot(ConfirmationMode.Wink, 0L, environment = environment)
+        pilot.observeTracking(false)
+        pilot.observeTracking(true)
+        pilot.observeTracking(false)
+        pilot.observeTracking(false)
+        pilot.observeTracking(true)
+        pilot.observeTracking(false)
+
+        assertEquals(2, pilot.trackingInterruptions)
+        assertEquals(60.0, environment.smallestTargetWidthDp, .001)
+        assertEquals(60.0, environment.smallestTargetHeightDp, .001)
+        assertEquals(18.0, environment.closestHorizontalGapDp, .001)
     }
 }
