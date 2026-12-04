@@ -33,4 +33,5 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("com.google.mediapipe:tasks-vision:0.10.32")
+    testImplementation("junit:junit:4.13.2")
 }
