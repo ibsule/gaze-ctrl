@@ -169,8 +169,10 @@ internal class GazePointer {
         } ?: raw
         smoothed = point
         val nearest = targets.map { it to it.distanceTo(point, widthPx, heightPx) }.sortedBy { it.second }
-        val (target, distance) = nearest.first()
-        val highlight = target.takeIf { distance <= 12 * density && nearest[1].second - distance >= 8 * density }
+        val highlight = nearest.firstOrNull()?.let { (target, distance) ->
+            val nextDistance = nearest.getOrNull(1)?.second ?: Double.POSITIVE_INFINITY
+            target.takeIf { distance <= 12 * density && nextDistance - distance >= 8 * density }
+        }
         return CursorReading(raw, highlight?.center ?: point, highlight?.id)
     }
 }
