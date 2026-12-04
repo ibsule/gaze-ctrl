@@ -28,3 +28,12 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. With a phone 
 4. Tap **Stop tracking** and check that the camera indicator goes away. Start again, go Home, and reopen the app. Tracking should stay off until you start it again.
 
 The prototype bundles Google's [MediaPipe Face Landmarker model](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) (float16, version 1). Frames are processed on the phone and discarded after analysis. The app has no internet permission.
+
+## Calibrate and check the gaze cursor
+
+1. Start tracking and open **Gaze workspace**. Hold the phone as you normally would, then tap **Calibrate**. Look at each dot until it moves to the next point. The app saves the fitted calibration on the phone.
+2. Look at several numbered targets, including adjacent ones. A target highlights when the cursor has a clear choice. Look away or cover the camera to check that the highlight clears, then look back to resume.
+3. Tap **Check accuracy** and follow the outlined targets. The results show the distance from the raw gaze estimate to each target center in dp, and which target was highlighted during the sample window.
+4. If you change how you hold the phone and the cursor starts to drift, tap **Calibrate** again.
+
+This screen measures aiming. Wink-to-select is the next milestone.
