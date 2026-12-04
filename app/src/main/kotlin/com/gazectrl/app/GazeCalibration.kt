@@ -157,12 +157,18 @@ internal class GazePointer {
         smoothed = null
     }
 
-    fun update(raw: GazePoint, widthPx: Double, heightPx: Double, density: Double): CursorReading {
+    fun update(
+        raw: GazePoint,
+        widthPx: Double,
+        heightPx: Double,
+        density: Double,
+        targets: List<GazeTarget> = validationTargets,
+    ): CursorReading {
         val point = smoothed?.let { previous ->
             GazePoint(previous.x + (raw.x - previous.x) * .35, previous.y + (raw.y - previous.y) * .35)
         } ?: raw
         smoothed = point
-        val nearest = validationTargets.map { it to it.distanceTo(point, widthPx, heightPx) }.sortedBy { it.second }
+        val nearest = targets.map { it to it.distanceTo(point, widthPx, heightPx) }.sortedBy { it.second }
         val (target, distance) = nearest.first()
         val highlight = target.takeIf { distance <= 12 * density && nearest[1].second - distance >= 8 * density }
         return CursorReading(raw, highlight?.center ?: point, highlight?.id)

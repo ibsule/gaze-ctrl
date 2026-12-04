@@ -1,15 +1,18 @@
 package com.gazectrl.app
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -17,9 +20,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -40,6 +47,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -61,18 +69,47 @@ internal fun GazeWorkspace(
     val aspect = if (boardSize.height > 0) boardSize.width.toDouble() / boardSize.height else 0.0
     val activeProfile = profile?.takeIf { it.fitsViewport(aspect) }
     val pointer = remember { GazePointer() }
+    val confirmation = remember { GazeConfirmation() }
+    val appContext = LocalContext.current.applicationContext
+    val pilotStore = remember(appContext) { PilotStore(appContext) }
     var cursor by remember { mutableStateOf<CursorReading?>(null) }
     var calibration by remember { mutableStateOf<CalibrationRun?>(null) }
     var validation by remember { mutableStateOf<ValidationRun?>(null) }
     var progress by remember { mutableIntStateOf(0) }
     var message by remember { mutableIntStateOf(0) }
     var results by remember { mutableStateOf<List<TargetResult>?>(null) }
+    var mode by remember { mutableStateOf(ConfirmationMode.Wink) }
+    var optionsOpen by remember { mutableStateOf(false) }
+    var selectedId by remember { mutableStateOf<Int?>(null) }
+    var dwellProgress by remember { mutableStateOf(0f) }
+    var pilot by remember { mutableStateOf<HandheldPilot?>(null) }
+    var pilotView by remember { mutableStateOf<PilotView?>(null) }
+    var comfortable by remember { mutableStateOf<Boolean?>(null) }
+    var pilotSaved by remember { mutableStateOf(true) }
+    val reading = pilotView?.phase == PilotPhase.Reading
+    val boardTargets = if (reading) readingTargets else validationTargets
+    val activeIds = remember(boardTargets) { boardTargets.map(GazeTarget::id).toSet() }
 
     LaunchedEffect(boardSize) {
         pointer.reset()
+        confirmation.reset()
         cursor = null
+        dwellProgress = 0f
+        selectedId = null
         if (calibration?.size?.let { it != boardSize } == true) calibration = null
         if (validation?.size?.let { it != boardSize } == true) validation = null
+        pilot = null
+        pilotView = null
+    }
+
+    LaunchedEffect(pilot) {
+        val running = pilot ?: return@LaunchedEffect
+        while (running.phase != PilotPhase.Complete) {
+            val now = SystemClock.elapsedRealtime()
+            running.tick(now)
+            pilotView = running.view(now)
+            delay(100)
+        }
     }
 
     LaunchedEffect(frame?.timestampMs, boardSize) {
@@ -87,7 +124,7 @@ internal fun GazeWorkspace(
                     val fitted = CalibrationProfile.fit(fitting.samples, aspect)
                     message = when {
                         fitted == null -> R.string.calibration_retry
-                        onProfile(fitted) -> R.string.calibration_ready
+                        onProfile(fitted) -> 0
                         else -> R.string.calibration_session_only
                     }
                 }
@@ -95,39 +132,90 @@ internal fun GazeWorkspace(
             return@LaunchedEffect
         }
 
-        if (features == null || activeProfile == null) {
+        val face = current.face
+        if (face == null || activeProfile == null) {
             pointer.reset()
+            confirmation.reset()
             cursor = null
+            dwellProgress = 0f
             validation?.window?.accept(current.timestampMs, usable = false)
             return@LaunchedEffect
         }
-        val reading = pointer.update(
-            activeProfile.predict(features), boardSize.width.toDouble(), boardSize.height.toDouble(), density,
+        val estimate = features?.let {
+            pointer.update(activeProfile.predict(it), boardSize.width.toDouble(), boardSize.height.toDouble(),
+                density, boardTargets)
+        }
+        val accuracyCheck = validation
+        if (accuracyCheck != null) {
+            cursor = estimate
+            if (estimate == null) {
+                accuracyCheck.window.accept(current.timestampMs, usable = false)
+                pointer.reset()
+            } else if (accuracyCheck.add(current.timestampMs, estimate, density) && accuracyCheck.target == null) {
+                results = accuracyCheck.results.toList()
+                validation = null
+            }
+            return@LaunchedEffect
+        }
+        val running = pilot
+        if (results != null || optionsOpen || running?.phase == PilotPhase.ReadyToRead ||
+            running?.phase == PilotPhase.Complete
+        ) {
+            pointer.reset()
+            confirmation.reset()
+            cursor = null
+            dwellProgress = 0f
+            return@LaunchedEffect
+        }
+        val decision = confirmation.update(
+            current.timestampMs, mode, estimate?.highlightedId, activeIds,
+            face.leftEye.blinkScore, face.rightEye.blinkScore,
         )
-        cursor = reading
-        val checking = validation ?: return@LaunchedEffect
-        if (checking.add(current.timestampMs, reading, density) && checking.target == null) {
-            results = checking.results.toList()
-            validation = null
+        if (!decision.freezeCursor) {
+            cursor = estimate
+            if (estimate == null) pointer.reset()
+        }
+        dwellProgress = decision.dwellProgress
+        running?.observeHighlight(cursor?.highlightedId)
+        decision.selectedId?.let { id ->
+            selectedId = id
+            if (running != null) {
+                val now = SystemClock.elapsedRealtime()
+                running.select(id, now)
+                pilotView = running.view(now)
+            }
         }
     }
 
     LaunchedEffect(frame?.timestampMs) {
-        delay(650)
+        delay(250)
         pointer.reset()
+        confirmation.reset()
         cursor = null
+        dwellProgress = 0f
+    }
+
+    LaunchedEffect(selectedId) {
+        if (selectedId != null) {
+            delay(450)
+            selectedId = null
+        }
     }
 
     val calibrationTarget = calibration?.target
     val validationTarget = validation?.target
-    val checking = calibration != null || validation != null
+    val checking = calibration != null || validation != null || pilot != null
     val status = when {
         calibrationTarget != null && frame?.face == null -> R.string.gaze_face_missing
         calibrationTarget != null -> R.string.calibration_watch_target
         validationTarget != null && frame?.face == null -> R.string.gaze_face_missing
         validationTarget != null -> R.string.validation_watch_target
+        pilotView?.phase == PilotPhase.Targets -> R.string.pilot_target_prompt
+        pilotView?.phase == PilotPhase.ReadyToRead -> R.string.pilot_reading_ready
+        pilotView?.phase == PilotPhase.Reading -> R.string.pilot_reading_timer
+        pilotView?.phase == PilotPhase.Complete -> R.string.pilot_complete
         message != 0 -> message
-        activeProfile != null -> R.string.calibration_ready
+        activeProfile != null -> if (mode == ConfirmationMode.Wink) R.string.wink_to_select else R.string.dwell_to_select
         else -> R.string.calibration_needed
     }
 
@@ -148,6 +236,45 @@ internal fun GazeWorkspace(
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
+                Box {
+                    TextButton(
+                        onClick = { optionsOpen = true },
+                        enabled = activeProfile != null && !checking,
+                    ) { Text(stringResource(R.string.gaze_options)) }
+                    DropdownMenu(expanded = optionsOpen, onDismissRequest = { optionsOpen = false }) {
+                        ConfirmationMode.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(stringResource(option.label())) },
+                                onClick = {
+                                    mode = option
+                                    message = 0
+                                    confirmation.reset()
+                                    cursor = null
+                                    selectedId = null
+                                    dwellProgress = 0f
+                                    optionsOpen = false
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.start_pilot)) },
+                            onClick = {
+                                val now = SystemClock.elapsedRealtime()
+                                val running = HandheldPilot(mode, now)
+                                pilot = running
+                                pilotView = running.view(now)
+                                comfortable = null
+                                pilotSaved = true
+                                pointer.reset()
+                                confirmation.reset()
+                                cursor = null
+                                selectedId = null
+                                dwellProgress = 0f
+                                optionsOpen = false
+                            },
+                        )
+                    }
+                }
                 TextButton(onClick = onExit) { Text(stringResource(R.string.back_to_tracking)) }
             }
             Text(
@@ -155,6 +282,11 @@ internal fun GazeWorkspace(
                     R.string.calibration_watch_target ->
                         stringResource(status, progress / CALIBRATION_SAMPLES + 1, calibrationPoints.size)
                     R.string.validation_watch_target -> stringResource(status, validationTarget!!.id)
+                    R.string.pilot_target_prompt -> stringResource(
+                        status, pilotView!!.trialNumber, HandheldPilot.TRIALS,
+                        pilotView!!.targetId ?: 0, pilotView!!.secondsRemaining, stringResource(mode.label()),
+                    )
+                    R.string.pilot_reading_timer -> stringResource(status, pilotView!!.secondsRemaining)
                     else -> stringResource(status)
                 },
                 modifier = Modifier.heightIn(min = 52.dp),
@@ -164,12 +296,18 @@ internal fun GazeWorkspace(
             GazeBoard(
                 modifier = Modifier.weight(1f).fillMaxWidth().onSizeChanged { boardSize = it },
                 calibrationPoint = calibrationTarget,
-                requestedId = validationTarget?.id,
+                requestedId = validationTarget?.id ?: pilotView?.targetId,
                 cursor = cursor,
                 showTargets = activeProfile != null && calibration == null,
+                targets = boardTargets,
+                selectedId = selectedId,
+                reading = reading,
             )
             LinearProgressIndicator(
-                progress = { if (calibration != null) progress.toFloat() / (calibrationPoints.size * CALIBRATION_SAMPLES) else 0f },
+                progress = {
+                    if (calibration != null) progress.toFloat() / (calibrationPoints.size * CALIBRATION_SAMPLES)
+                    else dwellProgress
+                },
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -178,13 +316,21 @@ internal fun GazeWorkspace(
                         if (checking) {
                             calibration = null
                             validation = null
+                            pilot = null
+                            pilotView = null
                             pointer.reset()
+                            confirmation.reset()
                             cursor = null
+                            selectedId = null
+                            dwellProgress = 0f
                         } else {
                             progress = 0
                             message = 0
                             calibration = CalibrationRun(boardSize)
+                            confirmation.reset()
                             cursor = null
+                            selectedId = null
+                            dwellProgress = 0f
                         }
                     },
                     enabled = boardSize.width > 0 && boardSize.height > 0,
@@ -193,12 +339,27 @@ internal fun GazeWorkspace(
                 }
                 OutlinedButton(
                     onClick = {
-                        message = 0
-                        validation = ValidationRun(boardSize)
+                        val running = pilot
+                        confirmation.reset()
+                        pointer.reset()
+                        cursor = null
+                        selectedId = null
+                        dwellProgress = 0f
+                        if (running?.phase == PilotPhase.ReadyToRead) {
+                            val now = SystemClock.elapsedRealtime()
+                            running.startReading(now)
+                            pilotView = running.view(now)
+                        } else {
+                            message = 0
+                            validation = ValidationRun(boardSize)
+                        }
                     },
-                    enabled = activeProfile != null && !checking,
+                    enabled = activeProfile != null && (!checking || pilotView?.phase == PilotPhase.ReadyToRead),
                 ) {
-                    Text(stringResource(R.string.check_gaze_accuracy))
+                    Text(stringResource(
+                        if (pilotView?.phase == PilotPhase.ReadyToRead) R.string.start_reading
+                        else R.string.check_gaze_accuracy,
+                    ))
                 }
             }
         }
@@ -221,6 +382,71 @@ internal fun GazeWorkspace(
             },
         )
     }
+    pilot?.takeIf { pilotView?.phase == PilotPhase.Complete }?.let { report ->
+        val answer = comfortable
+        if (answer == null) {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text(stringResource(R.string.pilot_comfort_title)) },
+                text = { Text(stringResource(R.string.pilot_comfort_question)) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pilotSaved = pilotStore.save(report, true)
+                        comfortable = true
+                    }) { Text(stringResource(R.string.pilot_comfort_yes)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        pilotSaved = pilotStore.save(report, false)
+                        comfortable = false
+                    }) { Text(stringResource(R.string.pilot_comfort_no)) }
+                },
+            )
+        } else {
+            PilotSummary(report, answer, pilotSaved) {
+                pilot = null
+                pilotView = null
+                pointer.reset()
+                confirmation.reset()
+                cursor = null
+                selectedId = null
+                dwellProgress = 0f
+                message = 0
+            }
+        }
+    }
+}
+
+private fun ConfirmationMode.label(): Int = when (this) {
+    ConfirmationMode.Wink -> R.string.mode_wink
+    ConfirmationMode.Dwell -> R.string.mode_dwell
+}
+
+@Composable
+private fun PilotSummary(pilot: HandheldPilot, comfortable: Boolean, saved: Boolean, onClose: () -> Unit) {
+    val correct = pilot.trials.count { it.selectedId == it.requestedId }
+    val missed = pilot.trials.count { it.selectedId == null }
+    val aimedButMissed = pilot.trials.count { it.selectedId == null && it.sawRequestedHighlight }
+    val meanMs = pilot.trials.filter { it.selectedId != null }.map { it.elapsedMs }.average()
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.pilot_report, stringResource(pilot.mode.label()))) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(stringResource(R.string.pilot_correct, correct, HandheldPilot.TRIALS))
+                Text(stringResource(R.string.pilot_wrong, HandheldPilot.TRIALS - correct - missed))
+                Text(stringResource(R.string.pilot_missed, missed, aimedButMissed))
+                Text(stringResource(R.string.pilot_accidents, pilot.accidentalClicks))
+                if (!meanMs.isNaN()) Text(stringResource(R.string.pilot_time, meanMs / 1000))
+                Text(stringResource(if (comfortable) R.string.pilot_comfort_yes else R.string.pilot_comfort_no))
+                if (!saved) Text(stringResource(R.string.pilot_save_error))
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.close_results)) } },
+    )
 }
 
 @Composable
@@ -230,12 +456,24 @@ private fun GazeBoard(
     requestedId: Int?,
     cursor: CursorReading?,
     showTargets: Boolean,
+    targets: List<GazeTarget>,
+    selectedId: Int?,
+    reading: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     BoxWithConstraints(modifier.clip(RoundedCornerShape(20.dp)).background(colors.surfaceContainerLow)) {
+        if (reading) {
+            Column(
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(.72f)
+                    .verticalScroll(rememberScrollState()).padding(16.dp),
+            ) {
+                Text(stringResource(R.string.pilot_passage), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
         if (showTargets) {
-            validationTargets.forEach { target ->
+            targets.forEach { target ->
                 val highlighted = cursor?.highlightedId == target.id
+                val selected = selectedId == target.id
                 val requested = requestedId == target.id
                 Surface(
                     modifier = Modifier
@@ -245,18 +483,26 @@ private fun GazeBoard(
                         )
                         .size(maxWidth * target.width.toFloat(), maxHeight * target.height.toFloat()),
                     shape = RoundedCornerShape(10.dp),
-                    color = if (highlighted) colors.primaryContainer else colors.surface,
+                    color = when {
+                        selected -> colors.tertiaryContainer
+                        highlighted -> colors.primaryContainer
+                        else -> colors.surface
+                    },
                     border = BorderStroke(
-                        if (requested || highlighted) 2.dp else 1.dp,
+                        if (requested || highlighted || selected) 2.dp else 1.dp,
                         when {
-                            requested -> colors.tertiary
+                            requested || selected -> colors.tertiary
                             highlighted -> colors.primary
                             else -> colors.outlineVariant
                         },
                     ),
                 ) {
-                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                        Text(stringResource(R.string.target_number, target.id), maxLines = 1)
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            if (selected) stringResource(R.string.target_selected, target.id)
+                            else stringResource(R.string.target_number, target.id),
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -280,6 +526,12 @@ private fun GazeBoard(
         }
     }
 }
+
+private val readingTargets = listOf(
+    GazeTarget(1, GazePoint(.23, .83), .20, .12),
+    GazeTarget(2, GazePoint(.50, .83), .20, .12),
+    GazeTarget(3, GazePoint(.77, .83), .20, .12),
+)
 
 private const val CALIBRATION_SAMPLES = 12
 private const val VALIDATION_SAMPLES = 8
