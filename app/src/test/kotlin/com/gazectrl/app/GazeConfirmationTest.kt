@@ -44,6 +44,26 @@ class GazeConfirmationTest {
     }
 
     @Test
+    fun rightWinkLongPressesTheFrozenTargetOnlyWhenEnabled() {
+        fun right(ms: Long, target: Int = 1, closed: Boolean = false, enabled: Boolean = true) =
+            controller.update(ms, ConfirmationMode.Wink, target, setOf(1, 2), 0f, if (closed) .9f else 0f, enabled)
+
+        right(0)
+        right(140)
+        assertTrue(right(180, target = 2, closed = true).freezeCursor)
+        val reopened = right(340, target = 2)
+        assertEquals(1, reopened.longPressedId)
+        assertNull(reopened.selectedId)
+        assertNull(right(400).longPressedId)
+
+        controller.reset()
+        right(0, enabled = false)
+        right(140, enabled = false)
+        right(180, closed = true, enabled = false)
+        assertNull(right(340, enabled = false).longPressedId)
+    }
+
+    @Test
     fun dwellPausesForABlinkAndCannotRepeatUntilGazeMoves() {
         fun hold(ms: Long, target: Int? = 1, blink: Float = 0f) =
             controller.update(ms, ConfirmationMode.Dwell, target, setOf(1, 2), blink, blink)

@@ -4,6 +4,7 @@ internal enum class ConfirmationMode { Wink, Dwell }
 
 internal data class Confirmation(
     val selectedId: Int? = null,
+    val longPressedId: Int? = null,
     val freezeCursor: Boolean = false,
     val dwellProgress: Float = 0f,
 )
@@ -14,7 +15,7 @@ internal class GazeConfirmation {
     private var stableSinceMs = 0L
     private var closedSinceMs: Long? = null
     private var frozenTarget: Int? = null
-    private var leftWink = false
+    private var winkSide: WinkSide? = null
     private var dwellMs = 0L
     private var wasOpen = false
     private var dwellSelected: Int? = null
@@ -24,6 +25,7 @@ internal class GazeConfirmation {
         stableTarget = null
         closedSinceMs = null
         frozenTarget = null
+        winkSide = null
         dwellMs = 0L
         wasOpen = false
         dwellSelected = null
@@ -36,6 +38,7 @@ internal class GazeConfirmation {
         activeIds: Set<Int>,
         leftBlink: Float,
         rightBlink: Float,
+        allowRightWink: Boolean = false,
     ): Confirmation {
         val previous = previousMs
         if (previous != null && timeMs <= previous) return Confirmation()
@@ -48,7 +51,7 @@ internal class GazeConfirmation {
         val target = highlightedId?.takeIf { it in activeIds }
 
         return if (mode == ConfirmationMode.Wink) {
-            wink(timeMs, open, closing, target, activeIds, leftBlink, rightBlink)
+            wink(timeMs, open, closing, target, activeIds, leftBlink, rightBlink, allowRightWink)
         } else {
             dwell(timeMs, open, target, interval)
         }
@@ -62,25 +65,37 @@ internal class GazeConfirmation {
         activeIds: Set<Int>,
         leftBlink: Float,
         rightBlink: Float,
+        allowRightWink: Boolean,
     ): Confirmation {
         val closedAt = closedSinceMs
         if (closedAt != null) {
-            if (rightBlink >= OTHER_EYE_LIMIT) leftWink = false
+            if ((winkSide == WinkSide.Left && rightBlink >= OTHER_EYE_LIMIT) ||
+                (winkSide == WinkSide.Right && leftBlink >= OTHER_EYE_LIMIT)
+            ) winkSide = null
             if (!open) return Confirmation(freezeCursor = true)
-
-            val selected = frozenTarget?.takeIf {
-                leftWink && timeMs - closedAt in MIN_WINK_MS..MAX_WINK_MS && it in activeIds
+            val targetId = frozenTarget?.takeIf {
+                timeMs - closedAt in MIN_WINK_MS..MAX_WINK_MS && it in activeIds
+            }
+            val decision = when (winkSide) {
+                WinkSide.Left -> Confirmation(selectedId = targetId)
+                WinkSide.Right -> Confirmation(longPressedId = targetId.takeIf { allowRightWink })
+                null -> Confirmation()
             }
             closedSinceMs = null
             frozenTarget = null
+            winkSide = null
             stableTarget = null
-            return Confirmation(selectedId = selected)
+            return decision
         }
 
         if (closing) {
             closedSinceMs = timeMs
             frozenTarget = stableTarget?.takeIf { it in activeIds && timeMs - stableSinceMs >= STABLE_MS }
-            leftWink = leftBlink >= CLOSE_SCORE && rightBlink < OTHER_EYE_LIMIT
+            winkSide = when {
+                leftBlink >= CLOSE_SCORE && rightBlink < OTHER_EYE_LIMIT -> WinkSide.Left
+                allowRightWink && rightBlink >= CLOSE_SCORE && leftBlink < OTHER_EYE_LIMIT -> WinkSide.Right
+                else -> null
+            }
             return Confirmation(freezeCursor = true)
         }
 
@@ -121,6 +136,8 @@ internal class GazeConfirmation {
     }
 
     private fun dwellProgress() = (dwellMs.toFloat() / DWELL_MS).coerceIn(0f, 1f)
+
+    private enum class WinkSide { Left, Right }
 
     companion object {
         private const val STABLE_MS = 120L
