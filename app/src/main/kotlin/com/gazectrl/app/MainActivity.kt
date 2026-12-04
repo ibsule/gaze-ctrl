@@ -44,6 +44,9 @@ class MainActivity : ComponentActivity() {
     private var trackingState by mutableStateOf(TrackingState.Idle)
     private var trackingFrame by mutableStateOf<EyeTrackingFrame?>(null)
     private var trackingSession: EyeTrackingSession? = null
+    private val calibrationStore by lazy { CalibrationStore(applicationContext) }
+    private var calibrationProfile by mutableStateOf<CalibrationProfile?>(null)
+    private var showGazeWorkspace by mutableStateOf(false)
 
     private val requestCameraPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -60,16 +63,30 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        calibrationProfile = calibrationStore.load()
         enableEdgeToEdge()
         setContent {
             MaterialTheme(
                 colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme(),
             ) {
-                PrototypeScreen(
-                    state = trackingState,
-                    frame = trackingFrame,
-                    onAction = ::handleTrackingAction,
-                )
+                if (showGazeWorkspace && trackingState == TrackingState.Requested) {
+                    GazeWorkspace(
+                        frame = trackingFrame,
+                        profile = calibrationProfile,
+                        onProfile = { profile ->
+                            calibrationProfile = profile
+                            calibrationStore.save(profile)
+                        },
+                        onExit = { showGazeWorkspace = false },
+                    )
+                } else {
+                    PrototypeScreen(
+                        state = trackingState,
+                        frame = trackingFrame,
+                        onAction = ::handleTrackingAction,
+                        onOpenGaze = { showGazeWorkspace = true },
+                    )
+                }
             }
         }
     }
@@ -125,6 +142,7 @@ class MainActivity : ComponentActivity() {
         trackingSession?.close()
         trackingSession = null
         trackingFrame = null
+        showGazeWorkspace = false
         trackingState = next
     }
 
@@ -148,7 +166,12 @@ private enum class TrackingState(val message: Int, val action: Int?) {
 }
 
 @Composable
-private fun PrototypeScreen(state: TrackingState, frame: EyeTrackingFrame?, onAction: () -> Unit) {
+private fun PrototypeScreen(
+    state: TrackingState,
+    frame: EyeTrackingFrame?,
+    onAction: () -> Unit,
+    onOpenGaze: () -> Unit,
+) {
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
@@ -179,6 +202,11 @@ private fun PrototypeScreen(state: TrackingState, frame: EyeTrackingFrame?, onAc
             state.action?.let { label ->
                 Button(onClick = onAction) {
                     Text(text = stringResource(label))
+                }
+            }
+            if (state == TrackingState.Requested) {
+                Button(onClick = onOpenGaze) {
+                    Text(text = stringResource(R.string.open_gaze_workspace))
                 }
             }
             frame?.let { TrackingReadout(it) }
