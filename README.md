@@ -36,4 +36,14 @@ The prototype bundles Google's [MediaPipe Face Landmarker model](https://storage
 3. Tap **Check accuracy** and follow the outlined targets. The results show the distance from the raw gaze estimate to each target center in dp, and which target was highlighted during the sample window.
 4. If you change how you hold the phone and the cursor starts to drift, tap **Calibrate** again.
 
-This screen measures aiming. Wink-to-select is the next milestone.
+## Select a target and run the handheld pilot
+
+Aim at a numbered target until it highlights, then close and reopen your **left eye**. A check mark shows the target the app selected. In **Options**, choose **Gaze hold** to select by keeping your eyes on a highlighted target until the bar fills. Look away to cancel a hold.
+
+Run the pilot separately for each mode you want to compare:
+
+1. In **Options**, select **Left wink** or **Gaze hold**, then choose **Run handheld pilot**. Each of the 20 prompts gives you ten seconds to select the outlined target.
+2. After the last prompt, tap **Start reading**. Read normally for two minutes with the phone in your usual grip. There is no need to select the buttons below the text.
+3. Answer the comfort question and note the results. Compare correct first tries, wrong targets, and timeouts. A timeout where the intended target highlighted helps identify a possible confirmation problem.
+
+The pilot stores only trial events and the comfort answer in the app’s private storage. The latest completed run is kept for each mode.
