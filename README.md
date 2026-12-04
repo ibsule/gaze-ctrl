@@ -46,4 +46,16 @@ Run the pilot separately for each mode you want to compare:
 2. After the last prompt, tap **Start reading**. Read normally for two minutes with the phone in your usual grip. There is no need to select the buttons below the text.
 3. Answer the comfort question and note the results. Compare correct first tries, wrong targets, and timeouts. A timeout where the intended target highlighted helps identify a possible confirmation problem.
 
-The pilot stores only trial events and the comfort answer in the app’s private storage. The latest completed run is kept for each mode.
+The pilot stores trial events, the comfort answer, and the device and target layout in the app’s private storage. It keeps the latest run for each confirmation mode and reading-control layout.
+
+## Try swipes, zoom, and long press
+
+Open **Gaze workspace → Options → Practice swipes and zoom**. Look at a swipe or zoom control, then select it with your current confirmation mode. Swiping left reveals the tiles to the right, and swiping up reveals the tiles below. Zoom changes one step at a time.
+
+In **Left wink** mode, aim at the center tile and wink with your **right eye** to open its long-press menu. Right-winking a control opens its settings. Use **Options → Customize action controls** to rearrange or disable controls, turn off right-wink long press, or assign **Tile options** to a button for gaze-hold use.
+
+## Compare Android phones
+
+Run the handheld pilot on the S24 Ultra, a midrange phone, and a budget phone. Repeat in typical indoor light and dim light, with glasses where applicable. Hold the phone as you normally would. Run **Run pilot with action controls** to repeat the reading test with the swipe and zoom controls visible, including right-wink confirmation when enabled.
+
+Keep each run’s summary with the lighting, glasses, and grip notes. The app reports the device, smallest target dimensions, closest horizontal gap, tracking interruptions, and average response time alongside the selection results. Use the intended highlight information to distinguish aiming errors from missed confirmations before adjusting the tracker.
