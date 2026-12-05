@@ -1,6 +1,6 @@
 package com.gazectrl.app
 
-internal data class SwipeWindow(val packageName: String, val windowId: Int)
+internal data class SwipeWindow(val packageName: String, val windowId: Int?)
 
 internal class SwipeGate {
     private var window: SwipeWindow? = null
@@ -8,11 +8,14 @@ internal class SwipeGate {
     private var armedUntilMs: Long? = null
     private var changedAtMs = 0L
 
-    fun setWindow(next: SwipeWindow?, nowMs: Long) {
-        if (window == next) return
+    fun setWindow(next: SwipeWindow?, nowMs: Long): Boolean {
+        // Android hides window IDs from services that cannot read window contents.
+        // Treat each event without an ID as a possible transition, even in the same app.
+        if (window == next && (next == null || next.windowId != null)) return false
         window = next
         changedAtMs = nowMs
         clearTracking()
+        return true
     }
 
     fun track(nowMs: Long) {

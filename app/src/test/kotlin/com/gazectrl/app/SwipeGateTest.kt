@@ -35,6 +35,24 @@ class SwipeGateTest {
     }
 
     @Test
+    fun canArmWithoutAWindowIdAndDisarmsOnTheNextWindowEvent() {
+        val gate = SwipeGate()
+        val browser = SwipeWindow("browser", null)
+        assertTrue(gate.setWindow(browser, 0))
+        gate.track(400)
+        assertTrue(gate.arm(400))
+        assertTrue(gate.setWindow(browser, 410))
+        gate.track(440)
+        assertFalse(gate.consume(440))
+        assertFalse(gate.arm(440))
+        gate.track(720)
+        assertTrue(gate.arm(720))
+        assertTrue(gate.setWindow(null, 730))
+        gate.track(1050)
+        assertFalse(gate.arm(1050))
+    }
+
+    @Test
     fun rejectsStaleFramesExpiryAndWindowTransitions() {
         val gate = SwipeGate()
         gate.setWindow(window, 0)

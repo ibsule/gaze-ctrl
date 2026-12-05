@@ -31,7 +31,6 @@ class GazeAccessibilityService : AccessibilityService() {
     private var cursor: CursorOverlay? = null
     private var controls: LinearLayout? = null
     private var armButton: Button? = null
-    private var foregroundWindow: SwipeWindow? = null
     private var smoothed: GazePoint? = null
     private var registeringScreenOff = false
     private var gestureInFlight = false
@@ -53,14 +52,10 @@ class GazeAccessibilityService : AccessibilityService() {
         val next = if (destination != null && destination != packageName &&
             destination != "android" && destination != "com.android.systemui" &&
             destination != "com.android.settings" && !destination.endsWith(".permissioncontroller") &&
-            !destination.endsWith(".packageinstaller") && event.windowId >= 0
-        ) SwipeWindow(destination, event.windowId) else null
+            !destination.endsWith(".packageinstaller")
+        ) SwipeWindow(destination, event.windowId.takeIf { it >= 0 }) else null
 
-        if (foregroundWindow != next) {
-            foregroundWindow = next
-            clearAim()
-            gate.setWindow(next, SystemClock.elapsedRealtime())
-        }
+        if (gate.setWindow(next, SystemClock.elapsedRealtime())) clearAim()
     }
 
     override fun onInterrupt() {
@@ -125,7 +120,6 @@ class GazeAccessibilityService : AccessibilityService() {
             ContextCompat.registerReceiver(this, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF),
                 ContextCompat.RECEIVER_NOT_EXPORTED)
             registeringScreenOff = true
-            gate.setWindow(foregroundWindow, SystemClock.elapsedRealtime())
             return true
         } catch (_: RuntimeException) {
             hideOverlay()
