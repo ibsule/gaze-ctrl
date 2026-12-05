@@ -39,3 +39,12 @@ In **Left wink** mode, aim at the center tile and wink with your **right eye** t
 Run the handheld pilot on the S24 Ultra, a midrange phone, and a budget phone. Repeat in typical indoor light and dim light, with glasses where applicable. Hold the phone as you normally would. Run **Run pilot with action controls** to repeat the reading test with the swipe and zoom controls visible, including right-wink confirmation when enabled.
 
 Keep each run’s summary with the lighting, glasses, and grip notes. The app reports the device, smallest target dimensions, closest horizontal gap, tracking interruptions, and average response time alongside the selection results. Use the intended highlight information to distinguish aiming errors from missed confirmations before adjusting the tracker.
+
+## Try one swipe in another app
+
+1. Start tracking and run **Calibrate** again in portrait. This saves where the calibration board sits on your screen, which the cross-app cursor needs.
+2. Return to the first screen. Under **Cross-app gaze**, open Android’s accessibility settings and enable **Cross-app gaze**. Return to Gaze Control and tap **Start cross-app gaze**.
+3. Open a scrollable page in another app, such as a browser. Look at the page until the cursor appears. Tap **Arm swipe**, look steadily at the page, then close and reopen your left eye within ten seconds. One upward swipe should scroll the page. The arm resets after the swipe.
+4. Arm again, then switch apps or look away until tracking is lost. Check that the arm clears. Tap **Pause** in the overlay, or use the notification action if notifications are enabled. The overlay should disappear and the camera should stop.
+
+This first cross-app test uses portrait mode on the phone’s main display. The accessibility service reads window-change events and dispatches the armed swipe. It does not read the contents of other apps.
