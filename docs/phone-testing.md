@@ -47,4 +47,11 @@ Keep each run’s summary with the lighting, glasses, and grip notes. The app re
 3. Open a scrollable page in another app, such as a browser. Look at the page until the cursor appears. Tap **Arm swipe**, look steadily at the page, then close and reopen your left eye within ten seconds. One upward swipe should scroll the page. The arm resets after the swipe.
 4. Arm again, then switch apps or look away until tracking is lost. Check that the arm clears. Tap **Pause** in the overlay, or use the notification action if notifications are enabled. The overlay should disappear and the camera should stop.
 
+If the page does not move, check the message under the floating buttons:
+
+- **Waiting for a clear view of your eyes** means the camera has yet to find a usable gaze position. Check for a visible purple dot while looking at the page.
+- **No left wink detected** means the arm expired before Gaze Control confirmed a wink. Arm again, keep both eyes open briefly, and then close and reopen just your left eye.
+- **Lost gaze tracking** or **Window changed** means the arm cleared before the swipe. Return to the page and arm again when the button is available.
+- **Swipe sent** means Android completed the gesture. Test midway down a long page so there is room to scroll. **Android canceled the swipe** or **Android did not accept the swipe** means the gesture failed after the wink was confirmed.
+
 This first cross-app test uses portrait mode on the phone’s main display. The accessibility service reads window-change events and dispatches the armed swipe. It does not read the contents of other apps.
