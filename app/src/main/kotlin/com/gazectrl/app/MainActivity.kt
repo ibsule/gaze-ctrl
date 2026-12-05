@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Surface as AndroidSurface
@@ -24,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -61,6 +63,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    private val requestPauseNotification =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { beginCrossAppSession() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         calibrationProfile = calibrationStore.load()
@@ -85,6 +90,17 @@ class MainActivity : ComponentActivity() {
                         frame = trackingFrame,
                         onAction = ::handleTrackingAction,
                         onOpenGaze = { showGazeWorkspace = true },
+                        crossAppControls = {
+                            val display = window.decorView.display?.let(DisplayGeometry::from)
+                            CrossAppControls(
+                                profileReady = display != null && !isInMultiWindowMode &&
+                                    calibrationProfile?.screen?.matches(display) == true,
+                                cameraReady = hasCameraPermission(),
+                                onEnable = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                                onStart = ::startCrossAppSession,
+                                onPause = { CrossAppTracking.stop(this) },
+                            )
+                        },
                     )
                 }
             }
@@ -146,6 +162,29 @@ class MainActivity : ComponentActivity() {
         trackingState = next
     }
 
+    private fun startCrossAppSession() {
+        if (!hasCameraPermission()) return
+        endCameraSession(TrackingState.Idle)
+        val preferences = getPreferences(MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !preferences.getBoolean("asked_pause_notification", false)
+        ) {
+            preferences.edit().putBoolean("asked_pause_notification", true).apply()
+            requestPauseNotification.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            beginCrossAppSession()
+        }
+    }
+
+    private fun beginCrossAppSession() {
+        val profile = calibrationProfile ?: return
+        val display = window.decorView.display?.let(DisplayGeometry::from) ?: return
+        if (profile.screen?.matches(display) == true && hasCameraPermission() && !isInMultiWindowMode) {
+            CrossAppTracking.start(this, profile)
+        }
+    }
+
     private fun hasCameraPermission(): Boolean =
         checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
@@ -171,6 +210,7 @@ private fun PrototypeScreen(
     frame: EyeTrackingFrame?,
     onAction: () -> Unit,
     onOpenGaze: () -> Unit,
+    crossAppControls: @Composable () -> Unit,
 ) {
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -199,7 +239,9 @@ private fun PrototypeScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
-            state.action?.let { label ->
+            val crossAppBusy = CrossAppTracking.status in
+                listOf(CrossAppStatus.Starting, CrossAppStatus.Active, CrossAppStatus.Stopping)
+            state.action?.takeUnless { crossAppBusy }?.let { label ->
                 Button(onClick = onAction) {
                     Text(text = stringResource(label))
                 }
@@ -209,7 +251,42 @@ private fun PrototypeScreen(
                     Text(text = stringResource(R.string.open_gaze_workspace))
                 }
             }
+            crossAppControls()
             frame?.let { TrackingReadout(it) }
+        }
+    }
+}
+
+@Composable
+private fun CrossAppControls(
+    profileReady: Boolean,
+    cameraReady: Boolean,
+    onEnable: () -> Unit,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+) {
+    Text(
+        stringResource(R.string.cross_app_title),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.semantics { heading() },
+    )
+    val status = CrossAppTracking.status
+    if (status == CrossAppStatus.Starting || status == CrossAppStatus.Active) {
+        Text(stringResource(if (status == CrossAppStatus.Starting) R.string.cross_app_starting
+            else R.string.cross_app_active))
+        OutlinedButton(onClick = onPause) { Text(stringResource(R.string.cross_app_pause)) }
+    } else if (status == CrossAppStatus.Stopping) {
+        Text(stringResource(R.string.cross_app_stopping))
+    } else {
+        Text(stringResource(R.string.cross_app_disclosure))
+        if (status == CrossAppStatus.Failed) Text(stringResource(R.string.cross_app_failed))
+        if (CrossAppTracking.accessibility == null) {
+            OutlinedButton(onClick = onEnable) { Text(stringResource(R.string.cross_app_enable)) }
+        } else {
+            if (!profileReady || !cameraReady) Text(stringResource(R.string.cross_app_needs_calibration))
+            OutlinedButton(onClick = onStart, enabled = profileReady && cameraReady) {
+                Text(stringResource(R.string.cross_app_start))
+            }
         }
     }
 }
