@@ -2,7 +2,7 @@ package com.gazectrl.app
 
 internal data class GestureWindow(val packageName: String, val windowId: Int?)
 
-internal enum class CrossAppAction { SwipeUp, Tap }
+internal enum class CrossAppAction { SwipeUp, Tap, LongPress }
 
 internal class GestureGate {
     private var window: GestureWindow? = null

@@ -33,6 +33,20 @@ class GestureGateTest {
     }
 
     @Test
+    fun longPressNeedsItsOwnArmAndCancelsWhenTheWindowChanges() {
+        val gate = GestureGate()
+        gate.setWindow(window, 0)
+        gate.track(400)
+        assertTrue(gate.arm(CrossAppAction.LongPress, 400))
+        gate.setWindow(window.copy(windowId = 13), 500)
+        gate.track(850)
+        assertNull(gate.consume(850))
+        assertTrue(gate.arm(CrossAppAction.LongPress, 850))
+        assertEquals(CrossAppAction.LongPress, gate.consume(900))
+        assertNull(gate.consume(910))
+    }
+
+    @Test
     fun changingWindowsOrLosingTrackingDisarmsTheGesture() {
         val gate = GestureGate()
         gate.setWindow(window, 0)

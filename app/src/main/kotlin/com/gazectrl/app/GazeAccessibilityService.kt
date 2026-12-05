@@ -18,6 +18,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.Button
@@ -35,6 +36,7 @@ class GazeAccessibilityService : AccessibilityService() {
     private var controls: LinearLayout? = null
     private var swipeButton: Button? = null
     private var tapButton: Button? = null
+    private var holdButton: Button? = null
     private var statusView: TextView? = null
     private var gestureResult: Int? = null
     private var wasArmed = false
@@ -109,11 +111,14 @@ class GazeAccessibilityService : AccessibilityService() {
             val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             swipeButton = armButton(R.string.cross_app_arm, CrossAppAction.SwipeUp).also(buttons::addView)
             tapButton = armButton(R.string.cross_app_arm_tap, CrossAppAction.Tap).also(buttons::addView)
-            buttons.addView(Button(this).apply {
+            panel.addView(buttons)
+            val holdAndPause = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            holdButton = armButton(R.string.cross_app_arm_hold, CrossAppAction.LongPress).also(holdAndPause::addView)
+            holdAndPause.addView(Button(this).apply {
                 setText(R.string.cross_app_pause)
                 setOnClickListener { CrossAppTracking.stop(this@GazeAccessibilityService) }
             })
-            panel.addView(buttons)
+            panel.addView(holdAndPause)
             statusView = TextView(this).apply {
                 setTextColor(Color.WHITE)
                 maxWidth = (resources.displayMetrics.density * 240).toInt()
@@ -198,19 +203,23 @@ class GazeAccessibilityService : AccessibilityService() {
                 path.lineTo(screen.display.width * .49f, screen.display.height * .38f)
                 260L
             }
-            CrossAppAction.Tap -> {
+            CrossAppAction.Tap, CrossAppAction.LongPress -> {
                 if (cursorPoint == null || overControls(cursorPoint)) {
-                    gestureResult = R.string.cross_app_tap_aim_elsewhere
+                    gestureResult = R.string.cross_app_aim_elsewhere
                     return
                 }
                 path.moveTo(cursorPoint.x.toFloat(), cursorPoint.y.toFloat())
-                50L
+                if (action == CrossAppAction.Tap) 50L else ViewConfiguration.getLongPressTimeout() + 150L
             }
         }
         val stroke = GestureDescription.StrokeDescription(path, 0, duration)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         pendingGesture = gesture
-        val sentMessage = if (action == CrossAppAction.Tap) R.string.cross_app_tap_sent else R.string.cross_app_swipe_sent
+        val sentMessage = when (action) {
+            CrossAppAction.SwipeUp -> R.string.cross_app_swipe_sent
+            CrossAppAction.Tap -> R.string.cross_app_tap_sent
+            CrossAppAction.LongPress -> R.string.cross_app_hold_sent
+        }
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription) =
                 gestureFinished(gesture, sentMessage)
@@ -243,6 +252,7 @@ class GazeAccessibilityService : AccessibilityService() {
         cursor?.let { runCatching { windows.removeViewImmediate(it) } }
         swipeButton = null
         tapButton = null
+        holdButton = null
         statusView = null
         gestureResult = null
         wasArmed = false
@@ -276,8 +286,10 @@ class GazeAccessibilityService : AccessibilityService() {
         val enabled = pendingGesture == null && !armed && gate.canArm(now) && smoothed != null
         swipeButton?.isEnabled = enabled
         tapButton?.isEnabled = enabled
+        holdButton?.isEnabled = enabled
         val status = when {
             pendingGesture != null -> R.string.cross_app_dispatching
+            action == CrossAppAction.LongPress -> R.string.cross_app_waiting_for_hold_wink
             action == CrossAppAction.Tap -> R.string.cross_app_waiting_for_tap_wink
             action == CrossAppAction.SwipeUp -> R.string.cross_app_waiting_for_wink
             gestureResult != null -> checkNotNull(gestureResult)
