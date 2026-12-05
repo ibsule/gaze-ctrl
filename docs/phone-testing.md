@@ -62,3 +62,9 @@ This first cross-app test uses portrait mode on the phone’s main display. The 
 2. Tap **Arm tap** in the floating controls. Look at your intended target until the purple cursor is over it, then wink with your left eye. Gaze Control sends one tap at the cursor position held just before the wink.
 3. Check which target opened. Repeat on the adjacent target while holding the phone in your normal grip. Record where the cursor landed and which target opened.
 4. Arm a tap and switch apps before winking to check that it cancels. When finished, tap **Pause**.
+
+## Long-press a target in another app
+
+1. Start cross-app gaze and open a page in Brave with a link that opens a context menu when you hold it with your finger. Put the link below the floating controls.
+2. Tap **Arm hold**, look at the link until the purple cursor is over it, then wink with your left eye. Keep your right eye open. You can reopen your left eye normally after the wink because Gaze Control supplies the hold.
+3. Check whether the link menu opens once. If the overlay says **Long press sent** and no menu opens, check where the dot landed and whether that target responds to a finger hold.
