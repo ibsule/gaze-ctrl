@@ -45,8 +45,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -65,6 +68,8 @@ internal fun GazeWorkspace(
 ) {
     BackHandler(onBack = onExit)
     val density = LocalDensity.current.density.toDouble()
+    val view = LocalView.current
+    var screenCalibration by remember { mutableStateOf<ScreenCalibration?>(null) }
     var boardSize by remember { mutableStateOf(IntSize.Zero) }
     val aspect = if (boardSize.height > 0) boardSize.width.toDouble() / boardSize.height else 0.0
     val activeProfile = profile?.takeIf { it.fitsViewport(aspect) }
@@ -157,7 +162,9 @@ internal fun GazeWorkspace(
                     val fitted = CalibrationProfile.fit(fitting.samples, aspect)
                     message = when {
                         fitted == null -> R.string.calibration_retry
-                        onProfile(fitted) -> 0
+                        onProfile(CalibrationProfile(
+                            fitted.aspectRatio, fitted.xWeights, fitted.yWeights, fitting.screen,
+                        )) -> 0
                         else -> R.string.calibration_session_only
                     }
                 }
@@ -362,7 +369,17 @@ internal fun GazeWorkspace(
                 overflow = TextOverflow.Ellipsis,
             )
             GazeBoard(
-                modifier = Modifier.weight(1f).fillMaxWidth().onSizeChanged { boardSize = it },
+                modifier = Modifier.weight(1f).fillMaxWidth().onSizeChanged { boardSize = it }
+                    .onGloballyPositioned { coordinates ->
+                        val display = view.display
+                        val position = coordinates.positionOnScreen()
+                        screenCalibration = if (position != Offset.Unspecified && display != null &&
+                            display.displayId == android.view.Display.DEFAULT_DISPLAY
+                        ) {
+                            ScreenCalibration.measured(position.x, position.y, coordinates.size.width,
+                                coordinates.size.height, DisplayGeometry.from(display))
+                        } else null
+                    },
                 calibrationPoint = calibrationTarget,
                 requestedId = validationTarget?.id ?: pilotView?.targetId,
                 cursor = cursor,
@@ -397,7 +414,7 @@ internal fun GazeWorkspace(
                             progress = 0
                             message = 0
                             playground = false
-                            calibration = CalibrationRun(boardSize)
+                            calibration = CalibrationRun(boardSize, screenCalibration)
                             confirmation.reset()
                             cursor = null
                             selectedId = null
@@ -658,7 +675,7 @@ private val readingTargets = listOf(
 private const val CALIBRATION_SAMPLES = 12
 private const val VALIDATION_SAMPLES = 8
 
-private class CalibrationRun(val size: IntSize) {
+private class CalibrationRun(val size: IntSize, val screen: ScreenCalibration?) {
     val samples = mutableListOf<CalibrationSample>()
     val target get() = calibrationPoints.getOrNull(samples.size / CALIBRATION_SAMPLES)
     private var window = FixationWindow()

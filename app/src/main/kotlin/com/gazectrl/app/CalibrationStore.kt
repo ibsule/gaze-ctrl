@@ -14,11 +14,12 @@ internal class CalibrationStore(context: Context) {
     fun load(): CalibrationProfile? {
         return try {
             val data = JSONObject(String(file.readFully(), Charsets.UTF_8))
-            if (data.getInt("version") != 1) return null
+            if (data.getInt("version") !in 1..2) return null
             CalibrationProfile(
                 data.getDouble("aspectRatio"),
                 data.getJSONArray("x").weights(),
                 data.getJSONArray("y").weights(),
+                data.optJSONObject("screen")?.screenCalibration(),
             )
         } catch (_: IOException) {
             null
@@ -31,10 +32,11 @@ internal class CalibrationStore(context: Context) {
 
     fun save(profile: CalibrationProfile): Boolean {
         val data = JSONObject()
-            .put("version", 1)
+            .put("version", 2)
             .put("aspectRatio", profile.aspectRatio)
             .put("x", JSONArray(profile.xWeights))
             .put("y", JSONArray(profile.yWeights))
+        profile.screen?.let { data.put("screen", it.toJson()) }
         val output = try {
             file.startWrite()
         } catch (_: IOException) {
@@ -49,6 +51,18 @@ internal class CalibrationStore(context: Context) {
             false
         }
     }
+
+    private fun JSONObject.screenCalibration(): ScreenCalibration? = try {
+        val display = DisplayGeometry(getInt("displayWidth"), getInt("displayHeight"), getInt("rotation"))
+        ScreenCalibration(getInt("left"), getInt("top"), getInt("width"), getInt("height"), display)
+            .takeIf { it.matches(display) }
+    } catch (_: JSONException) {
+        null
+    }
+
+    private fun ScreenCalibration.toJson() = JSONObject()
+        .put("left", left).put("top", top).put("width", width).put("height", height)
+        .put("displayWidth", display.width).put("displayHeight", display.height).put("rotation", display.rotation)
 
     private fun JSONArray.weights(): List<Double> = List(length()) { getDouble(it) }
 }

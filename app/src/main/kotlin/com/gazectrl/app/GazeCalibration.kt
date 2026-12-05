@@ -50,6 +50,7 @@ internal class CalibrationProfile(
     val aspectRatio: Double,
     val xWeights: List<Double>,
     val yWeights: List<Double>,
+    val screen: ScreenCalibration? = null,
 ) {
     init {
         require(aspectRatio > 0 && aspectRatio.isFinite())
