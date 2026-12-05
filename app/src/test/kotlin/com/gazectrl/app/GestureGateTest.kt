@@ -33,6 +33,23 @@ class GestureGateTest {
     }
 
     @Test
+    fun eachSwipeDirectionRequiresItsOwnArm() {
+        val gate = GestureGate()
+        gate.setWindow(window, 0)
+        val swipes = listOf(
+            CrossAppAction.SwipeUp, CrossAppAction.SwipeDown,
+            CrossAppAction.SwipeLeft, CrossAppAction.SwipeRight,
+        )
+        swipes.forEachIndexed { index, action ->
+            val now = 400L + index * 300
+            gate.track(now)
+            assertTrue(gate.arm(action, now + 10))
+            assertEquals(action, gate.consume(now + 20))
+            assertNull(gate.consume(now + 30))
+        }
+    }
+
+    @Test
     fun longPressNeedsItsOwnArmAndCancelsWhenTheWindowChanges() {
         val gate = GestureGate()
         gate.setWindow(window, 0)

@@ -99,7 +99,16 @@
     <string name="cross_app_stopping">Stopping the cross-app camera…</string>
     <string name="cross_app_failed">Cross-app gaze stopped. Check camera access and return to your calibrated portrait orientation.</string>
     <string name="cross_app_needs_calibration">Start tracking and run the five-dot calibration in portrait first.</string>
-    <string name="cross_app_arm">Arm swipe</string>
+    <string name="cross_app_choose_swipe">Swipe…</string>
+    <string name="cross_app_pick_swipe_direction">Choose a swipe direction.</string>
+    <string name="cross_app_swipe_up">Arm swipe up</string>
+    <string name="cross_app_swipe_down">Arm swipe down</string>
+    <string name="cross_app_swipe_left">Arm swipe left</string>
+    <string name="cross_app_swipe_right">Arm swipe right</string>
+    <string name="cross_app_arrow_up" translatable="false">↑</string>
+    <string name="cross_app_arrow_down" translatable="false">↓</string>
+    <string name="cross_app_arrow_left" translatable="false">←</string>
+    <string name="cross_app_arrow_right" translatable="false">→</string>
     <string name="cross_app_arm_tap">Arm tap</string>
     <string name="cross_app_arm_hold">Arm hold</string>
     <string name="cross_app_waiting_for_hold_wink">Look at the target, then wink left to long-press.</string>
