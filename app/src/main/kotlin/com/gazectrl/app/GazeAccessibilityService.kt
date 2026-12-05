@@ -28,18 +28,20 @@ import androidx.core.content.ContextCompat
 class GazeAccessibilityService : AccessibilityService() {
     private val windows by lazy { getSystemService(WindowManager::class.java) }
     private val handler = Handler(Looper.getMainLooper())
-    private val gate = SwipeGate()
+    private val gate = GestureGate()
     private val confirmation = GazeConfirmation()
     private var profile: CalibrationProfile? = null
     private var cursor: CursorOverlay? = null
     private var controls: LinearLayout? = null
-    private var armButton: Button? = null
+    private var swipeButton: Button? = null
+    private var tapButton: Button? = null
     private var statusView: TextView? = null
-    private var swipeResult: Int? = null
+    private var gestureResult: Int? = null
     private var wasArmed = false
     private var smoothed: GazePoint? = null
     private var registeringScreenOff = false
-    private var gestureInFlight = false
+    private var pendingGesture: GestureDescription? = null
+    private val panelLocation = IntArray(2)
     private val stale = Runnable { clearAim() }
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -59,10 +61,10 @@ class GazeAccessibilityService : AccessibilityService() {
             destination != "android" && destination != "com.android.systemui" &&
             destination != "com.android.settings" && !destination.endsWith(".permissioncontroller") &&
             !destination.endsWith(".packageinstaller")
-        ) SwipeWindow(destination, event.windowId.takeIf { it >= 0 }) else null
+        ) GestureWindow(destination, event.windowId.takeIf { it >= 0 }) else null
 
         if (gate.setWindow(next, SystemClock.elapsedRealtime())) {
-            if (wasArmed) swipeResult = R.string.cross_app_window_changed
+            if (wasArmed) gestureResult = R.string.cross_app_window_changed
             clearAim()
         }
     }
@@ -105,18 +107,8 @@ class GazeAccessibilityService : AccessibilityService() {
                 setPadding(inset, inset, inset, inset)
             }
             val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            armButton = Button(this).apply {
-                setText(R.string.cross_app_arm)
-                isEnabled = false
-                setOnClickListener {
-                    if (!gestureInFlight && gate.arm(SystemClock.elapsedRealtime())) {
-                        swipeResult = null
-                        confirmation.reset()
-                        refreshControls()
-                    }
-                }
-                buttons.addView(this)
-            }
+            swipeButton = armButton(R.string.cross_app_arm, CrossAppAction.SwipeUp).also(buttons::addView)
+            tapButton = armButton(R.string.cross_app_arm_tap, CrossAppAction.Tap).also(buttons::addView)
             buttons.addView(Button(this).apply {
                 setText(R.string.cross_app_pause)
                 setOnClickListener { CrossAppTracking.stop(this@GazeAccessibilityService) }
@@ -145,6 +137,18 @@ class GazeAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun armButton(label: Int, action: CrossAppAction) = Button(this).apply {
+        setText(label)
+        isEnabled = false
+        setOnClickListener {
+            if (pendingGesture == null && gate.arm(action, SystemClock.elapsedRealtime())) {
+                gestureResult = null
+                confirmation.reset()
+                refreshControls()
+            }
+        }
+    }
+
     @Suppress("DEPRECATION")
     internal fun onCameraFrame(frame: EyeTrackingFrame) {
         val calibration = profile ?: return
@@ -164,7 +168,8 @@ class GazeAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(stale)
         handler.postDelayed(stale, 250)
         val estimate = face.gazeFeatures()?.let { screen.project(calibration.predict(it)) }
-        val armed = gate.isArmed(now)
+        val armed = gate.actionAt(now) != null
+        val pointBeforeWink = smoothed
         val decision = confirmation.update(
             frame.timestampMs, ConfirmationMode.Wink, if (armed && estimate != null) 1 else null,
             if (armed) setOf(1) else emptySet(),
@@ -178,48 +183,75 @@ class GazeAccessibilityService : AccessibilityService() {
             }
             cursor?.show(smoothed)
         }
-        if (decision.selectedId != null && !gestureInFlight && gate.consume(now)) {
-            val path = Path().apply {
-                moveTo(screen.display.width * .49f, screen.display.height * .74f)
-                lineTo(screen.display.width * .49f, screen.display.height * .38f)
-            }
-            gestureInFlight = true
-            wasArmed = false
-            val stroke = GestureDescription.StrokeDescription(path, 0, 260)
-            val gesture = GestureDescription.Builder().addStroke(stroke).build()
-            if (!dispatchGesture(gesture, object : GestureResultCallback() {
-                    override fun onCompleted(gestureDescription: GestureDescription) =
-                        gestureFinished(R.string.cross_app_swipe_sent)
-
-                    override fun onCancelled(gestureDescription: GestureDescription) =
-                        gestureFinished(R.string.cross_app_swipe_canceled)
-                }, null)
-            ) gestureFinished(R.string.cross_app_swipe_rejected)
+        if (decision.selectedId != null && pendingGesture == null) {
+            gate.consume(now)?.let { action -> dispatchAction(action, screen, pointBeforeWink) }
         }
         refreshControls()
+    }
+
+    private fun dispatchAction(action: CrossAppAction, screen: ScreenCalibration, cursorPoint: GazePoint?) {
+        wasArmed = false
+        val path = Path()
+        val duration = when (action) {
+            CrossAppAction.SwipeUp -> {
+                path.moveTo(screen.display.width * .49f, screen.display.height * .74f)
+                path.lineTo(screen.display.width * .49f, screen.display.height * .38f)
+                260L
+            }
+            CrossAppAction.Tap -> {
+                if (cursorPoint == null || overControls(cursorPoint)) {
+                    gestureResult = R.string.cross_app_tap_aim_elsewhere
+                    return
+                }
+                path.moveTo(cursorPoint.x.toFloat(), cursorPoint.y.toFloat())
+                50L
+            }
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0, duration)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        pendingGesture = gesture
+        val sentMessage = if (action == CrossAppAction.Tap) R.string.cross_app_tap_sent else R.string.cross_app_swipe_sent
+        val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription) =
+                gestureFinished(gesture, sentMessage)
+
+            override fun onCancelled(gestureDescription: GestureDescription) =
+                gestureFinished(gesture, R.string.cross_app_gesture_canceled)
+        }, null)
+        if (!accepted) gestureFinished(gesture, R.string.cross_app_gesture_rejected)
+    }
+
+    private fun overControls(point: GazePoint): Boolean {
+        val panel = controls ?: return false
+        panel.getLocationOnScreen(panelLocation)
+        val left = panelLocation[0]
+        val top = panelLocation[1]
+        return point.x >= left && point.x < left + panel.width &&
+            point.y >= top && point.y < top + panel.height
     }
 
     internal fun hideOverlay() {
         profile = null
         handler.removeCallbacks(stale)
         clearAim()
-        gestureInFlight = false
+        pendingGesture = null
         if (registeringScreenOff) {
             unregisterReceiver(screenOff)
             registeringScreenOff = false
         }
         controls?.let { runCatching { windows.removeViewImmediate(it) } }
         cursor?.let { runCatching { windows.removeViewImmediate(it) } }
-        armButton = null
+        swipeButton = null
+        tapButton = null
         statusView = null
-        swipeResult = null
+        gestureResult = null
         wasArmed = false
         controls = null
         cursor = null
     }
 
     private fun clearAim() {
-        if (wasArmed && swipeResult == null) swipeResult = R.string.cross_app_tracking_lost
+        if (wasArmed && gestureResult == null) gestureResult = R.string.cross_app_tracking_lost
         wasArmed = false
         confirmation.reset()
         gate.clearTracking()
@@ -228,29 +260,27 @@ class GazeAccessibilityService : AccessibilityService() {
         refreshControls()
     }
 
-    private fun gestureFinished(result: Int) {
-        if (profile == null) return
-        gestureInFlight = false
-        swipeResult = result
+    private fun gestureFinished(gesture: GestureDescription, result: Int) {
+        if (pendingGesture !== gesture) return
+        pendingGesture = null
+        gestureResult = result
         refreshControls()
     }
 
     private fun refreshControls() {
         val now = SystemClock.elapsedRealtime()
-        val armed = gate.isArmed(now)
-        if (wasArmed && !armed) swipeResult = R.string.cross_app_wink_timeout
+        val action = gate.actionAt(now)
+        val armed = action != null
+        if (wasArmed && !armed) gestureResult = R.string.cross_app_wink_timeout
         wasArmed = armed
-        val enabled = !gestureInFlight && !armed && gate.canArm(now) && smoothed != null
-        armButton?.apply {
-            val label = if (armed) R.string.cross_app_armed else R.string.cross_app_arm
-            val nextText = getString(label)
-            if (text != nextText) text = nextText
-            if (isEnabled != enabled) isEnabled = enabled
-        }
+        val enabled = pendingGesture == null && !armed && gate.canArm(now) && smoothed != null
+        swipeButton?.isEnabled = enabled
+        tapButton?.isEnabled = enabled
         val status = when {
-            gestureInFlight -> R.string.cross_app_swipe_dispatching
-            armed -> R.string.cross_app_waiting_for_wink
-            swipeResult != null -> checkNotNull(swipeResult)
+            pendingGesture != null -> R.string.cross_app_dispatching
+            action == CrossAppAction.Tap -> R.string.cross_app_waiting_for_tap_wink
+            action == CrossAppAction.SwipeUp -> R.string.cross_app_waiting_for_wink
+            gestureResult != null -> checkNotNull(gestureResult)
             !gate.hasWindow -> R.string.cross_app_open_another_app
             smoothed == null -> R.string.cross_app_waiting_for_gaze
             enabled -> R.string.cross_app_ready_to_arm

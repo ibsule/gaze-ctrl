@@ -1,16 +1,19 @@
 package com.gazectrl.app
 
-internal data class SwipeWindow(val packageName: String, val windowId: Int?)
+internal data class GestureWindow(val packageName: String, val windowId: Int?)
 
-internal class SwipeGate {
-    private var window: SwipeWindow? = null
+internal enum class CrossAppAction { SwipeUp, Tap }
+
+internal class GestureGate {
+    private var window: GestureWindow? = null
     private var lastFrameMs: Long? = null
-    private var armedUntilMs: Long? = null
+    private var armedAction: CrossAppAction? = null
+    private var armedUntilMs = 0L
     private var changedAtMs = 0L
 
     val hasWindow: Boolean get() = window != null
 
-    fun setWindow(next: SwipeWindow?, nowMs: Long): Boolean {
+    fun setWindow(next: GestureWindow?, nowMs: Long): Boolean {
         // Android hides window IDs from services that cannot read window contents.
         // Treat each event without an ID as a possible transition, even in the same app.
         if (window == next && (next == null || next.windowId != null)) return false
@@ -26,23 +29,24 @@ internal class SwipeGate {
 
     fun clearTracking() {
         lastFrameMs = null
-        armedUntilMs = null
+        armedAction = null
     }
 
     fun canArm(nowMs: Long): Boolean = window != null && nowMs - changedAtMs >= 300 && isFresh(nowMs)
 
-    fun arm(nowMs: Long): Boolean {
-        if (!canArm(nowMs)) return false
+    fun arm(action: CrossAppAction, nowMs: Long): Boolean {
+        if (!canArm(nowMs) || actionAt(nowMs) != null) return false
+        armedAction = action
         armedUntilMs = nowMs + 10_000
         return true
     }
 
-    fun isArmed(nowMs: Long): Boolean =
-        canArm(nowMs) && armedUntilMs?.let { nowMs < it } == true
+    fun actionAt(nowMs: Long): CrossAppAction? =
+        armedAction?.takeIf { nowMs < armedUntilMs && canArm(nowMs) }
 
-    fun consume(nowMs: Long): Boolean {
-        val permitted = isArmed(nowMs)
-        armedUntilMs = null
+    fun consume(nowMs: Long): CrossAppAction? {
+        val permitted = actionAt(nowMs)
+        armedAction = null
         return permitted
     }
 
