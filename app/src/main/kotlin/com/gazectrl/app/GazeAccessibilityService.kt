@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -14,12 +15,14 @@ import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.core.content.ContextCompat
 
 class GazeAccessibilityService : AccessibilityService() {
@@ -31,6 +34,9 @@ class GazeAccessibilityService : AccessibilityService() {
     private var cursor: CursorOverlay? = null
     private var controls: LinearLayout? = null
     private var armButton: Button? = null
+    private var statusView: TextView? = null
+    private var swipeResult: Int? = null
+    private var wasArmed = false
     private var smoothed: GazePoint? = null
     private var registeringScreenOff = false
     private var gestureInFlight = false
@@ -55,7 +61,10 @@ class GazeAccessibilityService : AccessibilityService() {
             !destination.endsWith(".packageinstaller")
         ) SwipeWindow(destination, event.windowId.takeIf { it >= 0 }) else null
 
-        if (gate.setWindow(next, SystemClock.elapsedRealtime())) clearAim()
+        if (gate.setWindow(next, SystemClock.elapsedRealtime())) {
+            if (wasArmed) swipeResult = R.string.cross_app_window_changed
+            clearAim()
+        }
     }
 
     override fun onInterrupt() {
@@ -90,26 +99,35 @@ class GazeAccessibilityService : AccessibilityService() {
             ))
 
             val panel = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
+                orientation = LinearLayout.VERTICAL
                 setBackgroundColor(Color.rgb(28, 25, 42))
                 val inset = (resources.displayMetrics.density * 4).toInt()
                 setPadding(inset, inset, inset, inset)
             }
+            val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             armButton = Button(this).apply {
                 setText(R.string.cross_app_arm)
                 isEnabled = false
                 setOnClickListener {
                     if (!gestureInFlight && gate.arm(SystemClock.elapsedRealtime())) {
+                        swipeResult = null
                         confirmation.reset()
                         refreshControls()
                     }
                 }
-                panel.addView(this)
+                buttons.addView(this)
             }
-            panel.addView(Button(this).apply {
+            buttons.addView(Button(this).apply {
                 setText(R.string.cross_app_pause)
                 setOnClickListener { CrossAppTracking.stop(this@GazeAccessibilityService) }
             })
+            panel.addView(buttons)
+            statusView = TextView(this).apply {
+                setTextColor(Color.WHITE)
+                maxWidth = (resources.displayMetrics.density * 240).toInt()
+                panel.addView(this)
+            }
+            refreshControls()
             controls = panel
             windows.addView(panel, WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -166,13 +184,17 @@ class GazeAccessibilityService : AccessibilityService() {
                 lineTo(screen.display.width * .49f, screen.display.height * .38f)
             }
             gestureInFlight = true
+            wasArmed = false
             val stroke = GestureDescription.StrokeDescription(path, 0, 260)
             val gesture = GestureDescription.Builder().addStroke(stroke).build()
             if (!dispatchGesture(gesture, object : GestureResultCallback() {
-                    override fun onCompleted(gestureDescription: GestureDescription) = gestureFinished()
-                    override fun onCancelled(gestureDescription: GestureDescription) = gestureFinished()
+                    override fun onCompleted(gestureDescription: GestureDescription) =
+                        gestureFinished(R.string.cross_app_swipe_sent)
+
+                    override fun onCancelled(gestureDescription: GestureDescription) =
+                        gestureFinished(R.string.cross_app_swipe_canceled)
                 }, null)
-            ) gestureFinished()
+            ) gestureFinished(R.string.cross_app_swipe_rejected)
         }
         refreshControls()
     }
@@ -189,11 +211,16 @@ class GazeAccessibilityService : AccessibilityService() {
         controls?.let { runCatching { windows.removeViewImmediate(it) } }
         cursor?.let { runCatching { windows.removeViewImmediate(it) } }
         armButton = null
+        statusView = null
+        swipeResult = null
+        wasArmed = false
         controls = null
         cursor = null
     }
 
     private fun clearAim() {
+        if (wasArmed && swipeResult == null) swipeResult = R.string.cross_app_tracking_lost
+        wasArmed = false
         confirmation.reset()
         gate.clearTracking()
         smoothed = null
@@ -201,20 +228,42 @@ class GazeAccessibilityService : AccessibilityService() {
         refreshControls()
     }
 
-    private fun gestureFinished() {
+    private fun gestureFinished(result: Int) {
+        if (profile == null) return
         gestureInFlight = false
+        swipeResult = result
         refreshControls()
     }
 
     private fun refreshControls() {
         val now = SystemClock.elapsedRealtime()
         val armed = gate.isArmed(now)
+        if (wasArmed && !armed) swipeResult = R.string.cross_app_wink_timeout
+        wasArmed = armed
+        val enabled = !gestureInFlight && !armed && gate.canArm(now) && smoothed != null
         armButton?.apply {
             val label = if (armed) R.string.cross_app_armed else R.string.cross_app_arm
             val nextText = getString(label)
             if (text != nextText) text = nextText
-            val enabled = !gestureInFlight && !armed && gate.canArm(now) && smoothed != null
             if (isEnabled != enabled) isEnabled = enabled
+        }
+        val status = when {
+            gestureInFlight -> R.string.cross_app_swipe_dispatching
+            armed -> R.string.cross_app_waiting_for_wink
+            swipeResult != null -> checkNotNull(swipeResult)
+            !gate.hasWindow -> R.string.cross_app_open_another_app
+            smoothed == null -> R.string.cross_app_waiting_for_gaze
+            enabled -> R.string.cross_app_ready_to_arm
+            else -> R.string.cross_app_waiting_for_window
+        }
+        statusView?.apply {
+            val message = getString(status)
+            if (text != message) {
+                text = message
+                if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                    Log.d("GazeSwipe", resources.getResourceEntryName(status))
+                }
+            }
         }
     }
 }

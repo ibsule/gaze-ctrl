@@ -8,6 +8,8 @@ internal class SwipeGate {
     private var armedUntilMs: Long? = null
     private var changedAtMs = 0L
 
+    val hasWindow: Boolean get() = window != null
+
     fun setWindow(next: SwipeWindow?, nowMs: Long): Boolean {
         // Android hides window IDs from services that cannot read window contents.
         // Treat each event without an ID as a possible transition, even in the same app.

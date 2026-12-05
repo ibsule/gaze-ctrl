@@ -101,6 +101,18 @@
     <string name="cross_app_needs_calibration">Start tracking and run the five-dot calibration in portrait first.</string>
     <string name="cross_app_arm">Arm swipe</string>
     <string name="cross_app_armed">Wink left</string>
+    <string name="cross_app_open_another_app">Open another app to arm a swipe.</string>
+    <string name="cross_app_waiting_for_gaze">Waiting for a clear view of your eyes.</string>
+    <string name="cross_app_waiting_for_window">Waiting for the window to settle.</string>
+    <string name="cross_app_ready_to_arm">Ready to arm.</string>
+    <string name="cross_app_waiting_for_wink">Keep both eyes open briefly, then wink left.</string>
+    <string name="cross_app_wink_timeout">No left wink detected. Arm again to retry.</string>
+    <string name="cross_app_tracking_lost">Lost gaze tracking. Look back and arm again.</string>
+    <string name="cross_app_window_changed">Window changed. Arm again to retry.</string>
+    <string name="cross_app_swipe_dispatching">Sending swipe…</string>
+    <string name="cross_app_swipe_sent">Swipe sent.</string>
+    <string name="cross_app_swipe_canceled">Android canceled the swipe.</string>
+    <string name="cross_app_swipe_rejected">Android did not accept the swipe.</string>
     <string name="cross_app_pause">Pause</string>
     <string name="cross_app_camera_in_use">The camera is running for cross-app gaze. Tap Pause to stop it.</string>
 </resources>
