@@ -40,12 +40,13 @@ Run the handheld pilot on the S24 Ultra, a midrange phone, and a budget phone. R
 
 Keep each run’s summary with the lighting, glasses, and grip notes. The app reports the device, smallest target dimensions, closest horizontal gap, tracking interruptions, and average response time alongside the selection results. Use the intended highlight information to distinguish aiming errors from missed confirmations before adjusting the tracker.
 
-## Try one swipe in another app
+## Try swipes in another app
 
 1. Start tracking and run **Calibrate** again in portrait. This saves where the calibration board sits on your screen, which the cross-app cursor needs.
 2. Return to the first screen. Under **Cross-app gaze**, open Android’s accessibility settings and enable **Cross-app gaze**. Return to Gaze Control and tap **Start cross-app gaze**.
-3. Open a scrollable page in another app, such as a browser. Look at the page until the cursor appears. Tap **Arm swipe**, look steadily at the page, then close and reopen your left eye within ten seconds. One upward swipe should scroll the page. The arm resets after the swipe.
-4. Arm again, then switch apps or look away until tracking is lost. Check that the arm clears. Tap **Pause** in the overlay, or use the notification action if notifications are enabled. The overlay should disappear and the camera should stop.
+3. Open a scrollable page in another app, such as a browser. Look at the page until the cursor appears. Tap **Swipe…**, choose **↑**, then look steadily at the page and close and reopen your left eye within ten seconds. The page should scroll down once. Choose **↓** to swipe down toward earlier content. The arm resets after each swipe.
+4. For **←** and **→**, use a carousel or another view that supports horizontal swipes. The arrows describe the direction a finger would move.
+5. Arm again, then switch apps or look away until tracking is lost. Check that the arm clears. Tap **Pause** in the overlay, or use the notification action if notifications are enabled. The overlay should disappear and the camera should stop.
 
 If the page does not move, check the message under the floating buttons:
 
